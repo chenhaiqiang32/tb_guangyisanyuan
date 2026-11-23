@@ -1,0 +1,497 @@
+html,
+body {
+  margin: 0;
+  width: 100%;
+  height: 100%;
+  overflow: hidden;
+  background: #05070a;
+}
+
+#app {
+  position: fixed;
+  inset: 0;
+  margin: 0;
+  overflow: hidden;
+  background: #05070a;
+}
+
+#app canvas {
+  display: block;
+  width: 100%;
+  height: 100%;
+  outline: none;
+  touch-action: none;
+}
+
+.fps-overlay {
+  position: fixed;
+  left: 12px;
+  top: 12px;
+  z-index: 20;
+  padding: 4px 8px;
+  font: 12px/1.4 Consolas, 'Courier New', monospace;
+  color: #e8f0ff;
+  background: rgba(0, 0, 0, 0.55);
+  border-radius: 4px;
+  pointer-events: none;
+  user-select: none;
+}
+
+.fps-overlay[hidden] {
+  display: none !important;
+}
+
+/* 右上角业务工具条（避开 lil-gui） */
+.biz-toolbar {
+  position: fixed;
+  top: 10px;
+  right: 280px;
+  z-index: 999;
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  padding: 3px;
+  border: 1px solid rgba(255, 255, 255, 0.18);
+  border-radius: 6px;
+  background: rgba(12, 18, 28, 0.78);
+  backdrop-filter: blur(6px);
+}
+
+.biz-btn {
+  margin: 0;
+  padding: 4px 8px;
+  border: 1px solid transparent;
+  border-radius: 4px;
+  background: transparent;
+  color: #e8f0ff;
+  font: 12px/1.2 'Segoe UI', 'PingFang SC', 'Microsoft YaHei', sans-serif;
+  white-space: nowrap;
+  cursor: pointer;
+  user-select: none;
+}
+
+.biz-btn:hover {
+  background: rgba(255, 255, 255, 0.1);
+  border-color: rgba(255, 255, 255, 0.22);
+}
+
+.biz-btn:active {
+  transform: translateY(1px);
+}
+
+.biz-condition {
+  margin: 0 2px 0 4px;
+  padding: 4px 8px;
+  border-radius: 4px;
+  color: rgba(232, 240, 255, 0.75);
+  font: 12px/1.2 'Segoe UI', 'PingFang SC', 'Microsoft YaHei', sans-serif;
+  white-space: nowrap;
+  user-select: none;
+  pointer-events: none;
+}
+
+.biz-condition[data-active='1'] {
+  color: #7ef0ff;
+  background: rgba(0, 180, 200, 0.18);
+  border: 1px solid rgba(94, 240, 255, 0.35);
+}
+
+.biz-condition[data-active='0'] {
+  color: rgba(255, 180, 120, 0.9);
+}
+
+@media (max-width: 900px) {
+  .biz-toolbar {
+    right: 10px;
+    top: 44px;
+  }
+}
+
+/* 当前相机 / 控制器位姿弹窗 */
+.biz-pose-dialog {
+  position: fixed;
+  inset: 0;
+  z-index: 100;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 16px;
+  background: rgba(0, 0, 0, 0.45);
+}
+
+.biz-pose-dialog__panel {
+  width: min(480px, 100%);
+  max-height: min(86vh, 640px);
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+  border: 1px solid rgba(255, 255, 255, 0.2);
+  border-radius: 8px;
+  background: rgba(12, 18, 28, 0.94);
+  box-shadow: 0 12px 40px rgba(0, 0, 0, 0.5);
+  backdrop-filter: blur(8px);
+  color: #e8f0ff;
+  font: 13px/1.45 'Segoe UI', 'PingFang SC', 'Microsoft YaHei', sans-serif;
+}
+
+.biz-pose-dialog__header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 10px 12px;
+  border-bottom: 1px solid rgba(255, 255, 255, 0.12);
+}
+
+.biz-pose-dialog__title {
+  font-weight: 600;
+  font-size: 14px;
+}
+
+.biz-pose-dialog__close {
+  flex: none;
+  width: 24px;
+  height: 24px;
+  padding: 0;
+  border: none;
+  border-radius: 4px;
+  background: transparent;
+  color: #e8f0ff;
+  font-size: 18px;
+  line-height: 1;
+  cursor: pointer;
+}
+
+.biz-pose-dialog__close:hover {
+  background: rgba(255, 255, 255, 0.12);
+}
+
+.biz-pose-dialog__body {
+  padding: 10px 12px;
+  overflow: auto;
+}
+
+.biz-pose-dialog__hint {
+  margin: 0 0 8px;
+  color: rgba(232, 240, 255, 0.65);
+  font-size: 12px;
+}
+
+.biz-pose-dialog__code {
+  margin: 0 0 12px;
+  padding: 10px 12px;
+  border-radius: 6px;
+  border: 1px solid rgba(126, 240, 255, 0.28);
+  background: rgba(0, 0, 0, 0.35);
+  color: #7ef0ff;
+  font: 12px/1.5 ui-monospace, 'Cascadia Code', Consolas, monospace;
+  white-space: pre;
+  overflow: auto;
+  user-select: text;
+}
+
+.biz-pose-dialog__meta {
+  margin: 0;
+  display: grid;
+  gap: 6px;
+}
+
+.biz-pose-dialog__meta > div {
+  display: flex;
+  justify-content: space-between;
+  gap: 12px;
+}
+
+.biz-pose-dialog__meta dt {
+  margin: 0;
+  color: rgba(232, 240, 255, 0.7);
+}
+
+.biz-pose-dialog__meta dd {
+  margin: 0;
+  text-align: right;
+  word-break: break-all;
+  font: 12px/1.4 ui-monospace, 'Cascadia Code', Consolas, monospace;
+}
+
+.biz-pose-dialog__footer {
+  display: flex;
+  justify-content: flex-end;
+  gap: 6px;
+  padding: 8px 12px 12px;
+  border-top: 1px solid rgba(255, 255, 255, 0.1);
+}
+
+.biz-pose-dialog__footer .biz-btn {
+  border-color: rgba(255, 255, 255, 0.18);
+  background: rgba(255, 255, 255, 0.06);
+}
+
+/* CSS2D 风格设备信息牌 */
+.device-info-panel {
+  position: fixed;
+  z-index: 40;
+  min-width: 260px;
+  max-width: 360px;
+  padding: 0;
+  pointer-events: auto;
+  color: #fff;
+  font: 13px/1.45 'Segoe UI', 'PingFang SC', 'Microsoft YaHei', sans-serif;
+  background: rgba(15, 25, 35, 0.92);
+  border: 1px solid rgba(0, 255, 255, 0.55);
+  border-radius: 8px;
+  box-shadow: 0 0 12px rgba(0, 220, 255, 0.25), 0 8px 24px rgba(0, 0, 0, 0.45);
+  backdrop-filter: blur(8px);
+  transform: translateZ(0);
+  user-select: none;
+}
+
+.device-info-panel__header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 10px 12px 8px;
+  border-bottom: 1px solid rgba(0, 255, 255, 0.22);
+}
+
+.device-info-panel__title {
+  font-weight: 600;
+  font-size: 14px;
+  letter-spacing: 0.02em;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.device-info-panel__close {
+  flex: none;
+  width: 22px;
+  height: 22px;
+  padding: 0;
+  border: none;
+  border-radius: 4px;
+  background: transparent;
+  color: #fff;
+  font-size: 18px;
+  line-height: 1;
+  cursor: pointer;
+}
+
+.device-info-panel__close:hover {
+  background: rgba(255, 255, 255, 0.12);
+}
+
+.device-info-panel__body {
+  padding: 8px 12px 12px;
+  max-height: min(52vh, 420px);
+  overflow: auto;
+}
+
+.device-info-panel__row {
+  display: flex;
+  justify-content: space-between;
+  gap: 16px;
+  padding: 3px 0;
+}
+
+.device-info-panel__label {
+  color: rgba(255, 255, 255, 0.88);
+  flex: 1;
+  min-width: 0;
+}
+
+.device-info-panel__value {
+  color: #fff;
+  text-align: right;
+  flex: none;
+  max-width: 55%;
+  word-break: break-all;
+}
+
+.device-info-panel__empty {
+  color: rgba(255, 255, 255, 0.55);
+  padding: 8px 0;
+}
+
+/* 底部指向箭头 */
+.device-info-panel__arrow {
+  position: absolute;
+  left: 50%;
+  bottom: -7px;
+  width: 12px;
+  height: 12px;
+  transform: translateX(-50%) rotate(45deg);
+  background: rgba(15, 25, 35, 0.92);
+  border-right: 1px solid rgba(0, 255, 255, 0.55);
+  border-bottom: 1px solid rgba(0, 255, 255, 0.55);
+  box-shadow: 2px 2px 6px rgba(0, 220, 255, 0.15);
+  pointer-events: none;
+}
+
+/* 牌子 → 模型的引导连线 */
+.device-info-panel__link-layer {
+  position: fixed;
+  inset: 0;
+  z-index: 39;
+  width: 100%;
+  height: 100%;
+  pointer-events: none;
+  overflow: visible;
+}
+
+.device-info-panel__link-layer[hidden] {
+  display: none !important;
+}
+
+.device-info-panel__link-line {
+  stroke: rgba(0, 229, 255, 0.85);
+  stroke-width: 1.5;
+  stroke-linecap: round;
+}
+
+.device-info-panel__link-dot {
+  fill: rgba(0, 229, 255, 0.95);
+  stroke: rgba(255, 255, 255, 0.9);
+  stroke-width: 1;
+}
+
+/* 常显设备浮窗：色圈 + 文字 + 底/边框/箭头 */
+.device-status-badges {
+  position: fixed;
+  inset: 0;
+  z-index: 35;
+  pointer-events: none;
+  overflow: visible;
+}
+
+.device-status-badge {
+  --badge-bg: rgba(12, 18, 28, 0.72);
+  --badge-border: rgba(255, 255, 255, 0.14);
+  --badge-accent: #9aa3b2;
+  --badge-text: rgba(255, 255, 255, 0.92);
+  --badge-scale: 1;
+  position: fixed;
+  left: 0;
+  top: 0;
+  /* 锚点落在底部箭头尖端；拉远时整体缩小，锚点仍贴设备 */
+  transform: translate(-50%, calc(-100% - 6px)) scale(var(--badge-scale));
+  transform-origin: center bottom;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 4px 9px 4px 7px;
+  border-radius: 8px;
+  border: 1px solid var(--badge-border);
+  background: var(--badge-bg);
+  color: var(--badge-text);
+  font: 500 11px/1.25 'Segoe UI', 'PingFang SC', 'Microsoft YaHei', sans-serif;
+  letter-spacing: 0.02em;
+  white-space: nowrap;
+  box-shadow:
+    0 0 0 1px rgba(0, 0, 0, 0.2),
+    0 4px 14px rgba(0, 0, 0, 0.35);
+  backdrop-filter: blur(8px);
+  -webkit-backdrop-filter: blur(8px);
+  user-select: none;
+  pointer-events: auto;
+  cursor: pointer;
+}
+
+.device-status-badge:hover {
+  border-color: color-mix(in srgb, var(--badge-accent) 55%, rgba(255, 255, 255, 0.2));
+  box-shadow:
+    0 0 0 1px rgba(0, 0, 0, 0.2),
+    0 6px 16px rgba(0, 0, 0, 0.4),
+    0 0 12px color-mix(in srgb, var(--badge-accent) 22%, transparent);
+}
+
+.device-status-badge__dot {
+  flex: none;
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  border: 1.5px solid var(--badge-accent);
+  background: color-mix(in srgb, var(--badge-accent) 28%, transparent);
+  box-shadow: 0 0 6px color-mix(in srgb, var(--badge-accent) 45%, transparent);
+}
+
+.device-status-badge__text {
+  display: block;
+}
+
+.device-status-badge__arrow {
+  position: absolute;
+  left: 50%;
+  bottom: -5px;
+  width: 8px;
+  height: 8px;
+  transform: translateX(-50%) rotate(45deg);
+  background: var(--badge-bg);
+  border-right: 1px solid var(--badge-border);
+  border-bottom: 1px solid var(--badge-border);
+  pointer-events: none;
+}
+
+.device-status-badge[data-tone='running'] {
+  --badge-accent: #3dd68c;
+  --badge-border: rgba(61, 214, 140, 0.28);
+  --badge-bg: rgba(10, 28, 22, 0.74);
+}
+
+.device-status-badge[data-tone='fault'] {
+  --badge-accent: #ff6b6b;
+  --badge-border: rgba(255, 107, 107, 0.3);
+  --badge-bg: rgba(36, 14, 16, 0.76);
+}
+
+.device-status-badge[data-tone='stopped'] {
+  --badge-accent: #9aa3b2;
+  --badge-border: rgba(154, 163, 178, 0.22);
+  --badge-bg: rgba(16, 20, 28, 0.74);
+}
+
+/* 温度：同结构，琥珀色调（非运行状态语义） */
+.device-status-badge--temp,
+.device-status-badge[data-tone='temp'] {
+  --badge-accent: #ffb86a;
+  --badge-border: rgba(255, 184, 106, 0.32);
+  --badge-bg: rgba(28, 22, 14, 0.76);
+  --badge-text: #ffe0b0;
+  font-variant-numeric: tabular-nums;
+}
+
+/* 强弱电 / 母线槽 / 电缆箱悬停名称浮窗（跟鼠标，无高亮） */
+.cable-hover-tip {
+  position: fixed;
+  z-index: 45;
+  left: 0;
+  top: 0;
+  max-width: min(320px, 70vw);
+  padding: 6px 10px;
+  pointer-events: none;
+  color: #fff;
+  font: 600 12px/1.35 'Segoe UI', 'PingFang SC', 'Microsoft YaHei', sans-serif;
+  letter-spacing: 0.02em;
+  background: rgba(15, 25, 35, 0.92);
+  border: 1px solid rgba(0, 255, 255, 0.5);
+  border-radius: 6px;
+  box-shadow: 0 0 10px rgba(0, 220, 255, 0.2), 0 6px 16px rgba(0, 0, 0, 0.4);
+  backdrop-filter: blur(6px);
+  -webkit-backdrop-filter: blur(6px);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  user-select: none;
+  transform: translateZ(0);
+}
+
+.cable-hover-tip[hidden] {
+  display: none !important;
+}
+
+.cable-hover-tip__title {
+  display: block;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
