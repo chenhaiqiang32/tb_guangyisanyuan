@@ -70,6 +70,12 @@ export interface BusinessFeatures {
   setRoofVisible: (visible: boolean) => boolean
   /** 屋顶当前是否可见 */
   isRoofVisible: () => boolean | null
+  /** 切换设备查看模式：BIM 组保持原样，其余模型半透明 */
+  toggleDeviceInspectMode: () => boolean | null
+  /** 设置设备查看模式 */
+  setDeviceInspectMode: (enabled: boolean) => boolean
+  /** 设备查看模式是否开启 */
+  isDeviceInspectMode: () => boolean
   /** 将「设备_管道」下 mesh 材质改为不透明，并排到地面之后 */
   applyPipeGroupTransparency: () => number
   /** 按预设切换相机视角（initial / energyStation / terminal） */
@@ -255,6 +261,18 @@ export function createBusinessFeatures(app: AppOrchestrator): BusinessFeatures {
 
     isRoofVisible(): boolean | null {
       return model().isPartVisible(ROOF_PART_NAME)
+    },
+
+    toggleDeviceInspectMode(): boolean | null {
+      return model().toggleDeviceInspectMode()
+    },
+
+    setDeviceInspectMode(enabled: boolean): boolean {
+      return model().setDeviceInspectMode(enabled)
+    },
+
+    isDeviceInspectMode(): boolean {
+      return model().isDeviceInspectMode()
     },
 
     applyPipeGroupTransparency(): number {

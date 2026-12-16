@@ -48,6 +48,18 @@ export class ModelModule implements SceneModule<ModelConfig> {
   private meshToBimDevice = new Map<AbstractMesh, BimDeviceEntry>()
   /** 设备根节点 → 所属设备 */
   private nodeToBimDevice = new Map<Node, BimDeviceEntry>()
+  /** 设备查看模式：BIM 组保持原样，其余模型半透明 */
+  private deviceInspectEnabled = false
+  private deviceInspectBackup: Array<{
+    mesh: AbstractMesh
+    material: Material | null
+    visibility: number
+    renderingGroupId: number
+    alphaIndex: number
+  }> = []
+  /** BIM 网格原渲染组，退出设备模式时还原 */
+  private deviceInspectBimBackup: Array<{ mesh: AbstractMesh; renderingGroupId: number }> = []
+  private deviceInspectClones: Material[] = []
 
   setCameraModule(cameraModule: CameraModule): void {
     this.cameraModule = cameraModule
@@ -271,7 +283,14 @@ export class ModelModule implements SceneModule<ModelConfig> {
   }
 
   /** 「设备_指定名称」组下的 BIM_* 设备根节点 */
-  static readonly DEVICE_GROUP_NAME = '设备_指定名称'
+  static readonly DEVICE_GROUP_NAME = 'BIM'
+  /** 设备模式下非 BIM 模型的透明度 */
+  static readonly DEVICE_INSPECT_ALPHA = 0.22
+  /**
+   * 设备模式中 BIM 的渲染组。
+   * 流光在组 2，BIM 放到组 3，画在流光之后，避免流动效果挡住设备。
+   */
+  static readonly DEVICE_INSPECT_BIM_GROUP = 3
 
   /**
    * 规范化设备名：去掉尾部下划线，便于 BIM_主机_1 与 BIM_主机_1_ 互配
@@ -334,6 +353,10 @@ export class ModelModule implements SceneModule<ModelConfig> {
   private isMeshNode(node: Node): node is AbstractMesh {
     const mesh = node as AbstractMesh
     return typeof mesh.getTotalVertices === 'function' && typeof mesh.isPickable === 'boolean'
+  }
+
+  private isInstancedMesh(mesh: AbstractMesh): boolean {
+    return typeof mesh.getClassName === 'function' && mesh.getClassName() === 'InstancedMesh'
   }
 
   private collectDeviceMeshes(node: Node): AbstractMesh[] {
@@ -489,6 +512,169 @@ export class ModelModule implements SceneModule<ModelConfig> {
     const next = !current
     this.setPartVisible(partName, next)
     return next
+  }
+
+  /** 设备查看模式是否开启 */
+  isDeviceInspectMode(): boolean {
+    return this.deviceInspectEnabled
+  }
+
+  /**
+   * 设备查看模式：`DEVICE_GROUP_NAME`（BIM）下模型保持原样，其余模型半透明。
+   * @returns 是否成功切换；未找到 BIM 组时返回 false
+   */
+  setDeviceInspectMode(enabled: boolean): boolean {
+    if (!enabled) {
+      this.restoreDeviceInspectMode()
+      return true
+    }
+    if (this.deviceInspectEnabled) return true
+
+    const bimMeshes = this.collectBimGroupMeshes()
+    if (!bimMeshes.size) {
+      console.warn(`[model] device group "${ModelModule.DEVICE_GROUP_NAME}" not found`)
+      return false
+    }
+
+    const scene = this.ctx?.scene
+    if (scene) {
+      scene.setRenderingAutoClearDepthStencil(1, false, false, false)
+    }
+
+    const cloneCache = new Map<Material, Material>()
+    const backup: typeof this.deviceInspectBackup = []
+    let count = 0
+
+    for (const mesh of this.container?.meshes ?? []) {
+      if (mesh.getTotalVertices() <= 0) continue
+      if (bimMeshes.has(mesh)) continue
+
+      backup.push({
+        mesh,
+        material: mesh.material,
+        visibility: mesh.visibility,
+        renderingGroupId: mesh.renderingGroupId,
+        alphaIndex: mesh.alphaIndex,
+      })
+
+      // InstancedMesh 不能改材质；用 visibility 半透明，且不影响 BIM 源网格
+      if (this.isInstancedMesh(mesh) || !mesh.material) {
+        mesh.visibility = Math.min(mesh.visibility, ModelModule.DEVICE_INSPECT_ALPHA)
+      } else {
+        mesh.material = this.cloneDeviceInspectMaterial(mesh.material, cloneCache)
+      }
+      // 半透明外壳放到稍后渲染组，便于 BIM 设备保持清晰
+      mesh.renderingGroupId = 1
+      count += 1
+    }
+
+    this.deviceInspectBackup = backup
+    this.deviceInspectClones = [...new Set(cloneCache.values())]
+    this.promoteBimAboveFlow(bimMeshes)
+    this.deviceInspectEnabled = true
+    console.info(
+      `[model] device inspect mode on: keep ${bimMeshes.size} BIM meshes, fade ${count} others`,
+    )
+    return true
+  }
+
+  /**
+   * 把 BIM 源网格排到流光之后绘制。
+   * 组 3 只清深度、保留颜色，设备会盖住已经画好的半透明流光。
+   */
+  private promoteBimAboveFlow(bimMeshes: Set<AbstractMesh>): void {
+    const scene = this.ctx?.scene
+    if (scene) {
+      scene.setRenderingAutoClearDepthStencil(ModelModule.DEVICE_INSPECT_BIM_GROUP, true, true, true)
+    }
+    const bimBackup: Array<{ mesh: AbstractMesh; renderingGroupId: number }> = []
+    for (const mesh of bimMeshes) {
+      // 实例的渲染组跟随源网格，改实例本身无效
+      if (this.isInstancedMesh(mesh)) continue
+      bimBackup.push({ mesh, renderingGroupId: mesh.renderingGroupId })
+      mesh.renderingGroupId = ModelModule.DEVICE_INSPECT_BIM_GROUP
+    }
+    this.deviceInspectBimBackup = bimBackup
+  }
+
+  /** 切换设备查看模式；未找到 BIM 组返回 null */
+  toggleDeviceInspectMode(): boolean | null {
+    if (this.deviceInspectEnabled) {
+      this.restoreDeviceInspectMode()
+      return false
+    }
+    if (!this.setDeviceInspectMode(true)) return null
+    return true
+  }
+
+  /** 收集 BIM 组自身及全部后代网格（含 primitive 子网格） */
+  private collectBimGroupMeshes(): Set<AbstractMesh> {
+    const meshes = new Set<AbstractMesh>()
+    const groups = this.findPartNodes(ModelModule.DEVICE_GROUP_NAME)
+    const visit = (node: Node): void => {
+      if (this.isMeshNode(node) && node.getTotalVertices() > 0) {
+        meshes.add(node)
+      }
+      for (const child of node.getChildren()) visit(child)
+    }
+    for (const group of groups) visit(group)
+    return meshes
+  }
+
+  private cloneDeviceInspectMaterial(
+    mat: Material,
+    cloneCache: Map<Material, Material>,
+  ): Material {
+    const cached = cloneCache.get(mat)
+    if (cached) return cached
+
+    if (mat instanceof MultiMaterial) {
+      const clone = mat.clone(`${mat.name}_deviceInspect`)
+      if (!clone || clone === mat) {
+        cloneCache.set(mat, mat)
+        return mat
+      }
+      clone.subMaterials = mat.subMaterials.map((sub) =>
+        sub ? this.cloneDeviceInspectMaterial(sub, cloneCache) : sub,
+      )
+      cloneCache.set(mat, clone)
+      return clone
+    }
+
+    const clone = mat.clone(`${mat.name}_deviceInspect`)
+    if (!clone || clone === mat) {
+      cloneCache.set(mat, mat)
+      return mat
+    }
+    clone.alpha = Math.min(clone.alpha, ModelModule.DEVICE_INSPECT_ALPHA)
+    clone.transparencyMode = Material.MATERIAL_ALPHABLEND
+    clone.needDepthPrePass = false
+    clone.forceDepthWrite = false
+    clone.disableDepthWrite = true
+    if (clone instanceof PBRMaterial) {
+      clone.separateCullingPass = true
+    }
+    cloneCache.set(mat, clone)
+    return clone
+  }
+
+  private restoreDeviceInspectMode(): void {
+    for (const item of this.deviceInspectBackup) {
+      item.mesh.material = item.material
+      item.mesh.visibility = item.visibility
+      item.mesh.renderingGroupId = item.renderingGroupId
+      item.mesh.alphaIndex = item.alphaIndex
+    }
+    this.deviceInspectBackup = []
+    for (const item of this.deviceInspectBimBackup) {
+      item.mesh.renderingGroupId = item.renderingGroupId
+    }
+    this.deviceInspectBimBackup = []
+    for (const mat of this.deviceInspectClones) {
+      mat.dispose(false, false)
+    }
+    this.deviceInspectClones = []
+    this.deviceInspectEnabled = false
   }
 
   private applyTransform(config: ModelConfig): void {
@@ -728,6 +914,7 @@ export class ModelModule implements SceneModule<ModelConfig> {
       }
     }
     this.animationGroups = []
+    this.restoreDeviceInspectMode()
     this.container?.removeAllFromScene()
     this.container?.dispose()
     this.container = null

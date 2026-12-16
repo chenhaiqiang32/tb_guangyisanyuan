@@ -1,13 +1,13 @@
 import type { BusinessFeatures } from '../business/features'
 import type { CameraPoseSnapshot } from '../modules/camera'
 
-/** 工况内部名 → 展示名 */
+/** 工况内部名 → 展示名（与 PL_主管_<name> / WORKING_CONDITION_LINE_NAMES 一致） */
 const CONDITION_LABELS: Record<string, string> = {
-  ZJDDGL主机单独供冷: '主机单独供冷',
-  XSGGL蓄水罐供冷: '蓄水罐供冷',
-  ZJXL主机蓄冷: '主机蓄冷',
-  LHGL联合供冷: '联合供冷',
-  BGBX边供边蓄: '边供边蓄',
+  '蓄冰+基载供冷': '蓄冰+基载供冷',
+  蓄冰机组单独供冷: '蓄冰机组单独供冷',
+  蓄冰槽单独供冷: '蓄冰槽单独供冷',
+  联合供冷: '联合供冷',
+  供热: '供热',
 }
 
 export interface BizToolbarApi {
@@ -108,7 +108,7 @@ function showCameraPoseDialog(snap: CameraPoseSnapshot): void {
 }
 
 /**
- * 右上角业务工具条：当前工况 + 屋顶显隐 + 视角切换 + 获取位姿
+ * 右上角业务工具条：当前工况 + 设备模式 + 视角切换 + 获取位姿
  */
 export function createRoofToggleButton(business: BusinessFeatures): BizToolbarApi {
   const bar = document.createElement('div')
@@ -135,20 +135,20 @@ export function createRoofToggleButton(business: BusinessFeatures): BizToolbarAp
   const roofBtn = document.createElement('button')
   roofBtn.type = 'button'
   roofBtn.className = 'biz-btn'
-  roofBtn.textContent = '隐藏屋顶'
+  roofBtn.textContent = '设备模式'
+  roofBtn.title = 'BIM 设备保持原样，其余模型半透明；流光隐藏，便于查看设备'
 
   const syncRoofLabel = (): void => {
-    const visible = business.isRoofVisible()
-    // null 视为当前可见（尚未隐藏）
-    const isVisible = visible !== false
-    roofBtn.textContent = isVisible ? '隐藏屋顶' : '显示屋顶'
-    roofBtn.dataset.visible = isVisible ? '1' : '0'
+    const inspecting = business.isDeviceInspectMode()
+    roofBtn.textContent = inspecting ? '退出设备模式' : '设备模式'
+    roofBtn.dataset.visible = inspecting ? '0' : '1'
+    roofBtn.dataset.active = inspecting ? '1' : '0'
   }
 
   roofBtn.addEventListener('click', () => {
-    const next = business.toggleRoofVisible()
+    const next = business.toggleDeviceInspectMode()
     if (next === null) {
-      roofBtn.textContent = '未找到屋顶'
+      roofBtn.textContent = '未找到设备组'
       return
     }
     syncRoofLabel()

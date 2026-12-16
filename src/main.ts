@@ -50,9 +50,6 @@ async function bootstrap(): Promise<void> {
   // 项目初始化默认视角
   business.setCameraView('initial')
 
-  // 右上角业务工具条：当前工况 + 屋顶显隐 + 视角切换
-  const toolbar = createRoofToggleButton(business)
-
   // 设备点击信息牌 + 父页面 MODEL_UPDATE
   const deviceUi = createDeviceInteraction(app)
   const statusOverlay = createDeviceStatusOverlay(app)
@@ -65,6 +62,26 @@ async function bootstrap(): Promise<void> {
   createCableHoverLabel(app)
   const pipeFlow = await createPipeFlow(app)
   g.__pipeFlow = pipeFlow
+
+  // 设备模式开启时隐藏流光，退出后按工况恢复
+  const syncFlowWithDeviceMode = (enabled: boolean): void => {
+    pipeFlow?.setFlowVisible(!enabled)
+  }
+  const toggleDeviceInspectMode = business.toggleDeviceInspectMode.bind(business)
+  const setDeviceInspectMode = business.setDeviceInspectMode.bind(business)
+  business.toggleDeviceInspectMode = () => {
+    const next = toggleDeviceInspectMode()
+    if (next !== null) syncFlowWithDeviceMode(next)
+    return next
+  }
+  business.setDeviceInspectMode = (enabled) => {
+    const ok = setDeviceInspectMode(enabled)
+    if (ok) syncFlowWithDeviceMode(enabled)
+    return ok
+  }
+
+  // 右上角业务工具条：当前工况 + 设备模式 + 视角切换
+  const toolbar = createRoofToggleButton(business)
 
   // 冷却塔扇叶：默认关闭，由 MODEL_UPDATE 运行信号驱动
   resetCoolingTowerFans(app)

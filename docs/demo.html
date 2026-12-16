@@ -39,7 +39,8 @@
         color: rgba(232, 240, 255, 0.65);
         font-size: 12px;
       }
-      .bar button {
+      .bar button,
+      .bar select {
         padding: 6px 12px;
         border: 1px solid rgba(0, 255, 255, 0.45);
         border-radius: 6px;
@@ -47,8 +48,12 @@
         color: #e8f0ff;
         cursor: pointer;
       }
-      .bar button:hover {
+      .bar button:hover,
+      .bar select:hover {
         background: rgba(0, 70, 80, 0.8);
+      }
+      .bar select {
+        max-width: 180px;
       }
       #viewer {
         width: 100%;
@@ -187,7 +192,15 @@
     <div class="layout">
       <div class="bar">
         <h1>demo.html · iframe 嵌入三维</h1>
-        <span class="meta">推送 model-update(2).json · MODEL_UPDATE</span>
+        <span class="meta">推送 guangyi_model-update.json · MODEL_UPDATE</span>
+        <label class="meta" for="selScenario">工况模拟</label>
+        <select id="selScenario" title="按图4规则改写关键设备状态后推送">
+          <option value="联合供冷" selected>联合供冷</option>
+          <option value="蓄冰+基载供冷">蓄冰+基载供冷</option>
+          <option value="蓄冰机组单独供冷">蓄冰机组单独供冷</option>
+          <option value="蓄冰槽单独供冷">蓄冰槽单独供冷</option>
+          <option value="供热">供热</option>
+        </select>
         <button type="button" id="btnPush">立即推送一次</button>
         <button type="button" id="btnClearSelection">取消选中</button>
         <button type="button" id="btnGetPose" title="读取当前相机与控制器位姿，用于修改预设视角">
@@ -206,10 +219,39 @@
       const flowStatusEl = document.getElementById('flowStatus')
       const logEl = document.getElementById('log')
       const INTERVAL_MS = 10000
-      const DATA_URL = './model-update(2).json'
+      const DATA_URL = './guangyi_model-update.json'
 
       let cachedPayload = null
       let pendingPush = false
+      let activeScenario = '联合供冷'
+
+      const CV = {
+        1: 'BIM_调节阀_1_双工况',
+        2: 'BIM_调节阀_2_双工况',
+        3: 'BIM_调节阀_3_双工况',
+        4: 'BIM_调节阀_4_双工况',
+        5: 'BIM_调节阀_5_双工况',
+        6: 'BIM_调节阀_6_双工况',
+      }
+      const SV = {
+        7: 'BIM_开关阀_7_双工况',
+        8: 'BIM_开关阀_8_双工况',
+        9: 'BIM_开关阀_9_双工况',
+      }
+      const HOST = {
+        base: 'BIM_主机_1_基载',
+        ice1: 'BIM_主机_2_双工况1',
+        ice2: 'BIM_主机_3_双工况2',
+        heat4: 'BIM_主机_4_风冷热泵',
+        heat5: 'BIM_主机_5_风冷热泵',
+        heat6: 'BIM_主机_6_风冷热泵',
+      }
+      const PUMP = {
+        base: 'BIM_冷冻泵_1_基载',
+        ice6: 'BIM_冷冻泵_6_乙二醇',
+        ice7: 'BIM_冷冻泵_7_乙二醇',
+        ice8: 'BIM_冷冻泵_8_乙二醇',
+      }
 
       function log(msg) {
         const line = `[${new Date().toLocaleTimeString()}] ${msg}`
@@ -226,6 +268,102 @@
         return true
       }
 
+      function metricsOf(objects, name) {
+        const obj = objects.find((o) => o.objectName === name)
+        if (!obj) return null
+        if (!obj.metrics || typeof obj.metrics !== 'object') obj.metrics = {}
+        return obj.metrics
+      }
+
+      function setRun(objects, name, on) {
+        const m = metricsOf(objects, name)
+        if (m) m.运行状态 = on ? 1 : 0
+      }
+
+      function setPump(objects, name, on) {
+        const m = metricsOf(objects, name)
+        if (m) m.运行信号 = on ? 1 : 0
+      }
+
+      function setSV(objects, name, open) {
+        const m = metricsOf(objects, name)
+        if (!m) return
+        m.开到位状态 = open ? 1 : 0
+        m.关到位状态 = open ? 0 : 1
+      }
+
+      function setCV(objects, name, openPct) {
+        const m = metricsOf(objects, name)
+        if (m) m.阀门开度反馈 = openPct
+      }
+
+      /** 按图4工况矩阵改写关键点位（其它设备保持 JSON 原值，供支管联通） */
+      function applyScenario(objects, scenario) {
+        // 先复位工况相关点，再按场景写开
+        setCV(objects, CV[1], 0)
+        setCV(objects, CV[2], 0)
+        setCV(objects, CV[3], 0)
+        setCV(objects, CV[4], 0)
+        setCV(objects, CV[5], 0)
+        setCV(objects, CV[6], 0)
+        setSV(objects, SV[7], false)
+        setSV(objects, SV[8], false)
+        setSV(objects, SV[9], false)
+        setRun(objects, HOST.base, false)
+        setRun(objects, HOST.ice1, false)
+        setRun(objects, HOST.ice2, false)
+        setRun(objects, HOST.heat4, false)
+        setRun(objects, HOST.heat5, false)
+        setRun(objects, HOST.heat6, false)
+        setPump(objects, PUMP.base, false)
+        setPump(objects, PUMP.ice6, false)
+        setPump(objects, PUMP.ice7, false)
+        setPump(objects, PUMP.ice8, false)
+
+        if (scenario === '蓄冰+基载供冷') {
+          setCV(objects, CV[1], 60)
+          setCV(objects, CV[6], 60)
+          setSV(objects, SV[8], true)
+          setRun(objects, HOST.base, true)
+          setRun(objects, HOST.ice1, true)
+          setPump(objects, PUMP.base, true)
+          setPump(objects, PUMP.ice6, true)
+          return
+        }
+        if (scenario === '蓄冰机组单独供冷') {
+          setCV(objects, CV[3], 60)
+          setCV(objects, CV[5], 60)
+          setSV(objects, SV[8], true)
+          setRun(objects, HOST.ice1, true)
+          setPump(objects, PUMP.ice6, true)
+          return
+        }
+        if (scenario === '蓄冰槽单独供冷') {
+          setCV(objects, CV[1], 40)
+          setCV(objects, CV[3], 40)
+          setCV(objects, CV[5], 60)
+          setSV(objects, SV[7], true)
+          setPump(objects, PUMP.ice6, true)
+          return
+        }
+        if (scenario === '供热') {
+          setRun(objects, HOST.heat4, true)
+          return
+        }
+        // 默认：联合供冷（Vg1~4 调节可任意开）
+        setCV(objects, CV[1], 66)
+        setCV(objects, CV[2], 55)
+        setCV(objects, CV[3], 59)
+        setCV(objects, CV[4], 72)
+        setCV(objects, CV[5], 70)
+        setSV(objects, SV[8], true)
+        setSV(objects, SV[9], true)
+        setRun(objects, HOST.base, true)
+        setRun(objects, HOST.ice1, true)
+        setPump(objects, PUMP.base, true)
+        setPump(objects, PUMP.ice6, true)
+      }
+
       async function loadPayload() {
         const res = await fetch(DATA_URL)
         if (!res.ok) throw new Error(`HTTP ${res.status}`)
@@ -234,12 +372,14 @@
           throw new Error('model-update.json 格式无效')
         }
         cachedPayload = data
-        log(`已加载 model-update(2).json · ${data.objects.length} 台设备`)
+        applyScenario(cachedPayload.objects, activeScenario)
+        log(`已加载 guangyi_model-update.json · ${data.objects.length} 台设备 · 场景=${activeScenario}`)
         return data
       }
 
       function buildPayload() {
         if (!cachedPayload) return null
+        applyScenario(cachedPayload.objects, activeScenario)
         const payload = structuredClone(cachedPayload)
         const now = new Date().toLocaleString()
         for (const obj of payload.objects) {
@@ -253,17 +393,13 @@
       function pushUpdate() {
         if (!cachedPayload) {
           pendingPush = true
-          statusEl.textContent = '正在加载 model-update(2).json…'
+          statusEl.textContent = '正在加载 guangyi_model-update.json…'
           return
         }
         const payload = buildPayload()
         if (!postToViewer(payload)) return
-        statusEl.textContent = `已推送 ${payload.objects.length} 台设备 · ${new Date().toLocaleTimeString()}`
-        const sample = payload.objects
-          .slice(0, 4)
-          .map((o) => o.objectName)
-          .join(', ')
-        log(`→ MODEL_UPDATE ×${payload.objects.length} (${sample}${payload.objects.length > 4 ? ', …' : ''})`)
+        statusEl.textContent = `已推送 ${payload.objects.length} 台 · 场景=${activeScenario} · ${new Date().toLocaleTimeString()}`
+        log(`→ MODEL_UPDATE ×${payload.objects.length} 场景=${activeScenario}`)
       }
 
       function formatVec3(v) {
@@ -357,6 +493,12 @@
 
       document.getElementById('btnPush').addEventListener('click', pushUpdate)
 
+      document.getElementById('selScenario').addEventListener('change', (ev) => {
+        activeScenario = ev.target.value
+        log(`切换工况模拟 → ${activeScenario}`)
+        pushUpdate()
+      })
+
       document.getElementById('btnClearSelection').addEventListener('click', () => {
         if (!postToViewer({ type: 'CLEAR_DEVICE_SELECTION' })) return
         log('→ CLEAR_DEVICE_SELECTION')
@@ -415,7 +557,7 @@
           }
         })
         .catch((err) => {
-          statusEl.textContent = 'model-update(2).json 加载失败'
+          statusEl.textContent = 'guangyi_model-update.json 加载失败'
           log(`加载失败: ${err.message || err}`)
         })
 

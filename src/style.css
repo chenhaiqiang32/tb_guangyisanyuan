@@ -79,6 +79,12 @@ body {
   transform: translateY(1px);
 }
 
+.biz-btn[data-active='1'] {
+  color: #7ef0ff;
+  background: rgba(0, 180, 200, 0.18);
+  border-color: rgba(94, 240, 255, 0.35);
+}
+
 .biz-condition {
   margin: 0 2px 0 4px;
   padding: 4px 8px;

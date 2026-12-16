@@ -79,12 +79,12 @@
     "asEnvironmentTexture": true,
     "showMesh": true,
     "backgroundUrl": "/sunny.jpg",
-    "rotationY": 0,
+    "rotationY": 0,       
     "level": 1,
     "hdrSize": 256
   },
   "model": {
-    "url": "/models/广州双叶厂房_20261104_PBR_v2.glb",
+    "url": "/models/广医三院_20261202.glb",
     "enabled": true,
     "position": [0, 0, 0],
     "rotation": [0, 0, 0],
@@ -98,7 +98,7 @@
     "fixTransparentDepth": true
   },
   "settings": {
-    "exposure": 1,
+    "exposure": 0.75,
     "contrast": 1,
     "toneMappingEnabled": true,
     "toneMappingType": "aces",
