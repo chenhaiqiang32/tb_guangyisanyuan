@@ -33,9 +33,9 @@ const PIPE_SHELL_ALPHA_INDEX = 0
 /** 预设视角：初始化 / 能源站 / 末端（相机位置 + 控制器 target） */
 export const CAMERA_VIEW_PRESETS = {
   initial: {
-    position: [203.088, 92.723, -95.924],
-    rotationDeg: [-34.39, 126.11, 0],
-    target: [56.892, -31.146, 10.74],
+    position: [-113.18, 44.775, -175.598],
+    rotationDeg: [-22, -145, 0],
+    target: [-1.324, -34.016, -15.851],
   },
   energyStation: {
     position: [129.411, 23.344, -87.878],
