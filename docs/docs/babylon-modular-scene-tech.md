@@ -1,6 +1,6 @@
 # Babylon.js 厂房模型加载技术方案
 
-> 适用项目：广州双叶能源站数字孪生（Vite + TypeScript + Babylon.js）  
+> 适用项目：广医三院数字孪生数字孪生（Vite + TypeScript + Babylon.js）  
 > 文档路径：`public/docs/babylon-modular-scene-tech.md`  
 > 官方文档入口：[Babylon.js Docs](https://doc.babylonjs.com/journey/forum/)
 
@@ -454,7 +454,7 @@ class AppOrchestrator {
 实现前需将源文件复制到仓库内：
 
 ```text
-源:  d:\work\github\广州双叶能源站数字孪生系统\广州双叶厂房.glb
+源:  d:\work\github\广医三院数字孪生数字孪生系统\广州双叶厂房.glb
 目标: public/models/广州双叶厂房.glb
 ```
 
