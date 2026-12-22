@@ -20,9 +20,12 @@ export type CameraPose = {
 }
 
 export type SetCameraPoseOptions = {
-  /** 过渡时长（毫秒）；0 为立即切换。默认 900 */
+  /** 过渡时长（毫秒）；0 为立即切换。默认 1800 */
   durationMs?: number
 }
+
+/** 默认视角过渡时长：拉长后大范围切视角更稳 */
+const DEFAULT_POSE_DURATION_MS = 1800
 
 /** 当前相机 / 控制器位姿快照 */
 export type CameraPoseSnapshot = {
@@ -47,8 +50,31 @@ function round4(n: number): number {
   return Math.round(n * 10000) / 10000
 }
 
-function easeInOutCubic(t: number): number {
-  return t < 0.5 ? 4 * t * t * t : 1 - Math.pow(-2 * t + 2, 3) / 2
+/** 两端速度、加速度均为 0，起停比三次缓动更柔 */
+function easeInOutSmoother(t: number): number {
+  return t * t * t * (t * (t * 6 - 15) + 10)
+}
+
+/** 半径按对数插值，推拉远近时观感速度更均匀 */
+function lerpRadius(from: number, to: number, t: number): number {
+  const a = Math.max(from, 0.01)
+  const b = Math.max(to, 0.01)
+  return a * Math.pow(b / a, t)
+}
+
+function clampBeta(camera: ArcRotateCamera, beta: number): number {
+  const lower = camera.lowerBetaLimit ?? 0.01
+  const upper = camera.upperBetaLimit ?? Math.PI - 0.01
+  return Math.min(upper, Math.max(lower, beta))
+}
+
+/** 清掉轨道控制器惯性，避免过渡中被拖尾带着抖 */
+function clearCameraInertia(camera: ArcRotateCamera): void {
+  camera.inertialAlphaOffset = 0
+  camera.inertialBetaOffset = 0
+  camera.inertialRadiusOffset = 0
+  camera.inertialPanningX = 0
+  camera.inertialPanningY = 0
 }
 
 /** alpha 走最短角路径 */
@@ -130,10 +156,11 @@ export class CameraModule implements SceneModule<CameraConfig> {
     const endRadius = Math.max(offset.length(), 0.01)
     const endAlpha = ComputeAlpha(offset)
     const endBeta = ComputeBeta(offset.y, endRadius)
-    const durationMs = options?.durationMs ?? 900
+    const durationMs = options?.durationMs ?? DEFAULT_POSE_DURATION_MS
 
     if (durationMs <= 0) {
       this.stopPoseAnimation()
+      clearCameraInertia(camera)
       this.applyPoseImmediate(camera, eye, target)
       return true
     }
@@ -143,10 +170,11 @@ export class CameraModule implements SceneModule<CameraConfig> {
     const startRadius = camera.radius
     const startTarget = camera.getTarget().clone()
     const alphaDelta = shortestAngleDelta(startAlpha, endAlpha)
-    const betaDelta = endBeta - startBeta
-    const radiusDelta = endRadius - startRadius
+    const clampedEndBeta = clampBeta(camera, endBeta)
+    const betaDelta = clampedEndBeta - startBeta
 
     this.stopPoseAnimation()
+    clearCameraInertia(camera)
     const token = ++this.poseAnimToken
     const startedAt = performance.now()
 
@@ -154,16 +182,18 @@ export class CameraModule implements SceneModule<CameraConfig> {
       if (token !== this.poseAnimToken || !this.ctx?.camera) return
 
       const t = Math.min(1, (performance.now() - startedAt) / durationMs)
-      const e = easeInOutCubic(t)
+      const e = easeInOutSmoother(t)
 
+      clearCameraInertia(camera)
       camera.alpha = startAlpha + alphaDelta * e
-      camera.beta = startBeta + betaDelta * e
-      camera.radius = startRadius + radiusDelta * e
+      camera.beta = clampBeta(camera, startBeta + betaDelta * e)
+      camera.radius = lerpRadius(startRadius, endRadius, e)
       Vector3.LerpToRef(startTarget, target, e, this.poseAnimTempTarget)
       camera.setTarget(this.poseAnimTempTarget)
 
       if (t >= 1) {
         this.stopPoseAnimation()
+        clearCameraInertia(camera)
         this.applyPoseImmediate(camera, eye, target)
       }
     })
