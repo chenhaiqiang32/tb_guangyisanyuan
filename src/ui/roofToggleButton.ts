@@ -154,23 +154,23 @@ export function createRoofToggleButton(business: BusinessFeatures): BizToolbarAp
     syncRoofLabel()
   })
 
-  const energyBtn = document.createElement('button')
-  energyBtn.type = 'button'
-  energyBtn.className = 'biz-btn'
-  energyBtn.textContent = '切换到能源站视角'
-  energyBtn.title = '切换到能源站视角'
-  energyBtn.addEventListener('click', () => {
-    business.setCameraView('energyStation')
-  })
+  // const energyBtn = document.createElement('button')
+  // energyBtn.type = 'button'
+  // energyBtn.className = 'biz-btn'
+  // energyBtn.textContent = '切换到能源站视角'
+  // energyBtn.title = '切换到能源站视角'
+  // energyBtn.addEventListener('click', () => {
+  //   business.setCameraView('energyStation')
+  // })
 
-  const terminalBtn = document.createElement('button')
-  terminalBtn.type = 'button'
-  terminalBtn.className = 'biz-btn'
-  terminalBtn.textContent = '切换到末端视角'
-  terminalBtn.title = '切换到末端视角'
-  terminalBtn.addEventListener('click', () => {
-    business.setCameraView('terminal')
-  })
+  // const terminalBtn = document.createElement('button')
+  // terminalBtn.type = 'button'
+  // terminalBtn.className = 'biz-btn'
+  // terminalBtn.textContent = '切换到末端视角'
+  // terminalBtn.title = '切换到末端视角'
+  // terminalBtn.addEventListener('click', () => {
+  //   business.setCameraView('terminal')
+  // })
 
   const poseBtn = document.createElement('button')
   poseBtn.type = 'button'
@@ -189,7 +189,8 @@ export function createRoofToggleButton(business: BusinessFeatures): BizToolbarAp
   })
 
   syncRoofLabel()
-  bar.append(conditionEl, roofBtn, energyBtn, terminalBtn, poseBtn)
+  // bar.append(conditionEl, roofBtn, energyBtn, terminalBtn, poseBtn)
+  bar.append(conditionEl, roofBtn, poseBtn)
   document.body.appendChild(bar)
   return { root: bar, setWorkingCondition }
 }
