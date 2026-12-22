@@ -4,7 +4,7 @@
  * - 支管（组「支管」）/ 热水（组「热水」）：与工况解耦，仅按 extras.shebei / shebei_and / shebei_or（设备名用 / 分隔）
  * - 流光形态由 FLOW_STYLE 切换，默认 water：等间距流动的定长水团（前沿陡、尾部缓、头部高光），模拟水管里的水流；
  *   可选 comet：亮彗头 + 由粗到细的拖尾。
- * - 流光颜色 = 线材质本色（纯色），不掺白。
+ * - 流光颜色 = 线材质本色（纯色），不掺白。团内接近不透明盖住管壁，团间几乎透明，明暗对比拉开。
  *   每条路径两根管、同一份 shader：本体（alpha 混合，盖在管壁上）+ 辉光（叠加，按视线弦长做体积感衰减）
  * - 流光路径：line 顶点经 mesh 世界矩阵 → 建筑 pivot 局部，兼容节点任意层级 T/R/S
  */
@@ -40,9 +40,10 @@ const SHELL_RADIUS_FALLBACK = 0.15
 /**
  * 本体管在管壳外留的间隙。管壳不透明且写深度，流光管一旦埋进管壁就会被深度测试整段裁掉。
  * 管壳半径实测有 0.1 / 0.15 / 0.2 / 0.25 / 0.3 好几种，固定半径要么埋住粗管、要么撑粗细管，
- * 所以建管时沿路径逐环量当地管壳半径，再在它外面留这个间隙
+ * 所以建管时沿路径逐环量当地管壳半径，再在它外面留这个间隙。
+ * 间隙只为躲开深度测试，不宜再加大，否则流光会明显粗过管壳、相邻管叠在一起显得乱
  */
-const FLOW_BODY_CLEARANCE = 0.1
+const FLOW_BODY_CLEARANCE = 0.03
 /** 量管壳半径时每环发射的射线数（在管截面内均匀分布） */
 const SHELL_PROBE_RAYS = 8
 /** 管壳半径的合理范围：小于下限视为线贴在管壁上，大于上限视为阀门 / 法兰等管件，都不采用 */
@@ -52,16 +53,18 @@ const SHELL_RADIUS_MAX = 0.4
 const SHELL_GRID_CELL = 0.5
 /**
  * 辉光管半径 = 本体管半径 × 本值：叠加混合的外发光。
- * 流光是纯色叠加，相邻管的辉光叠在一起只会饱和成本色、不会发白，所以可以放大。
+ * 流光是纯色叠加，相邻管的辉光叠在一起只会饱和成本色、不会发白。
  * 截面亮度不是常数，而是按「视线穿过发光气体柱的弦长」从中心向轮廓衰减，
- * 边缘自然透明，看起来是有体积的光而不是贴色的管子
+ * 边缘自然透明，看起来是有体积的光而不是贴色的管子。
+ * 倍率只比本体略大一圈，避免外发光把管径撑粗
  */
-const FLOW_GLOW_RADIUS_SCALE = 1.5
+const FLOW_GLOW_RADIUS_SCALE = 1.2
 /**
  * 辉光最小屏幕半径（像素）。默认视角下相机距离约 220，零点几的管半径投影不足 1 像素，
- * 所以远处由顶点着色器把辉光管沿法线撑大，让辉光在任何距离都至少有这么大
+ * 所以远处由顶点着色器把辉光管沿法线撑大，让辉光在任何距离都至少有这么大。
+ * 取值贴近管壳在远处的投影宽度，避免远景被撑成粗光带
  */
-const GLOW_MIN_PX_RADIUS = 4
+const GLOW_MIN_PX_RADIUS = 2
 /**
  * 流光渲染组：晚于管道外壳（组 1），且保留组 0 实体深度
  * → 不被管道遮挡，仍被厂房/设备等实体遮挡
@@ -73,7 +76,7 @@ const PIPE_TESSELLATION = 12
 const PATH_RESAMPLE_SPACING = 1.0
 /**
  * 流光形态（改这里切换，shader 按 define 编译成对应剖面）：
- * - water：模拟水管里的水流——等间距流动的定长「水团」，团间只剩淡水色（默认）
+ * - water：模拟水管里的水流——等间距流动的定长「水团」，团间几乎透明（默认）
  * - comet：彗星拖尾——亮彗头 + 由粗到细的尾巴，管段之间是空的
  * 两种形态的流光长度都是固定的世界长度，与管线长短无关。
  * 颜色规则（两种形态通用）：流光一律用线材质的本色（纯色），只在亮度上起伏，任何地方都不掺白
@@ -241,9 +244,9 @@ void main(void) {
 #ifdef FLOW_PASS_GLOW
   // 叠加辉光，全部用线的本色、不掺白：彗头周围的光晕 + 一条细亮芯线拖到尾巴。
   // 峰值不到 1：密集管束处相邻辉光相加也不会整片过曝
-  float glow = comet(x, 0.13, 0.07) * pow(f, 2.0) * 0.22
-             + comet(x, 0.3, 0.03) * pow(f, 30.0) * 0.35
-             + comet(x, 0.035, 0.03) * pow(f, 5.0) * 0.7;
+  float glow = comet(x, 0.13, 0.07) * pow(f, 2.0) * 0.32
+             + comet(x, 0.3, 0.03) * pow(f, 30.0) * 0.48
+             + comet(x, 0.035, 0.03) * pow(f, 5.0) * 0.9;
   vec3 add = uColor1 * (glow * uOpacity);
   // ALPHA_ADD = src * srcAlpha + dst：把强度放进 alpha，颜色归一化，等价于叠加 add
   float a = min(max(max(add.r, add.g), add.b), 1.0);
@@ -255,7 +258,7 @@ void main(void) {
   float hot = comet(x, 0.045, 0.03);
   float headness = clamp(hot * 1.5, 0.0, 1.0);
   float section = mix(pow(f, 14.0), pow(f, 1.5), headness);
-  gl_FragColor = vec4(uColor1, min(tail * section * 0.9 * uOpacity, 1.0));
+  gl_FragColor = vec4(uColor1, min(tail * section * 1.0 * uOpacity, 1.0));
 #endif
 
 #else
@@ -265,15 +268,15 @@ void main(void) {
   float front = exp(-max(uReveal - arc, 0.0) * 6.0);
   // x：到最近一个水团头部的有向距离（单位波长，正 = 头后方，负 = 头前方）
   float x = p < 0.5 ? p : p - 1.0;
-  // 水团：定长的软包络——前沿在 0.1 波长内起亮，尾部在 0.55 波长内消散，头圆尾长，像一团往前涌的水。
-  // 团长固定（约 0.65 个波长），与管线长短无关，所以短管和长管上的流光一样大、间距也一样
-  float pulse = (1.0 - smoothstep(0.0, 0.55, max(x, 0.0))) * (1.0 - smoothstep(0.0, 0.1, max(-x, 0.0)));
+  // 水团：定长包络——前沿在 0.06 波长内起亮，尾部在 0.42 波长内消散，头圆尾长。
+  // 团长固定（约 0.48 个波长），与管线长短无关；团间留出更长空隙，明暗对比更强
+  float pulse = (1.0 - smoothstep(0.0, 0.42, max(x, 0.0))) * (1.0 - smoothstep(0.0, 0.06, max(-x, 0.0)));
   // 团头高光权重：只提亮，不改色
   float gloss = exp(-abs(x) * 22.0);
   // 细纹：RIPPLE_FREQ 倍频、按 RIPPLE_SPEED_RATIO 倍流速滑行，团内有起伏，画面不呆板
   float rp = 0.5 + 0.5 * sin(6.2831853 * (${rippleFreq} * (${rippleSpeed} * uHead - arc)));
-  // 水体亮度：团间只剩很淡的水色，团内 0.78~1.0
-  float body = 0.1 + pulse * (0.78 + 0.22 * rp);
+  // 水体亮度：团间几乎透明，团内接近满亮，水团从管壁上跳出来
+  float body = 0.02 + pulse * (0.93 + 0.07 * rp);
 
 #ifdef FLOW_DARK_GLOSS
   // ===== 黑亮（近黑色的线）=====
@@ -289,12 +292,12 @@ void main(void) {
   float ndh = clamp(dot(Na, normalize(normalize(refUp * 0.8 + V * 0.45) + V)), 0.0, 1.0);
   float sheen = pow(ndh, 12.0);
   float streak = pow(ndh, 70.0);
-  float fill = pow(f, 1.6);
-  float core = pow(f, 7.0);
+  float fill = pow(f, 1.05);
+  float core = pow(f, 5.0);
 #ifdef FLOW_PASS_GLOW
   // 叠加：高光条的光晕 + 团头反光斑的光晕，都只跟着水团走
-  vec3 add = (vec3(0.85, 0.9, 1.0) * streak * pulse * 0.3
-            + vec3(1.0) * gloss * pow(ndh, 26.0) * pulse * 0.5) * reveal * uOpacity;
+  vec3 add = (vec3(0.85, 0.9, 1.0) * streak * pulse * 0.42
+            + vec3(1.0) * gloss * pow(ndh, 26.0) * pulse * 0.7) * reveal * uOpacity;
   float a = min(max(max(add.r, add.g), add.b), 1.0);
   gl_FragColor = vec4(add / max(a, 1e-4), a);
 #else
@@ -303,26 +306,26 @@ void main(void) {
            + vec3(0.07, 0.075, 0.085) * sheen * pulse
            + vec3(0.96, 0.98, 1.0) * streak * (0.35 * pulse + 0.65 * gloss) * (0.8 + 0.2 * rp)
            + vec3(1.0) * gloss * pow(ndh, 26.0) * 0.6 * pulse;
-  gl_FragColor = vec4(col, min(body * (0.78 * fill + 0.22 * core) * reveal * uOpacity, 1.0));
+  gl_FragColor = vec4(col, min(body * (0.94 * fill + 0.06 * core) * reveal * uOpacity, 1.0));
 #endif
 #else
 #ifdef FLOW_PASS_GLOW
   // 叠加辉光跟着水团走，全部用线的本色、不掺白：
   // 团周柔光 + 中轴亮线 + 团头一道更亮的同色高光 + 灌入水头
-  float glow = pulse * pow(f, 2.0) * 0.18
-             + pulse * pow(f, 24.0) * 0.3
-             + gloss * pow(f, 6.0) * 0.5
-             + front * pow(f, 3.0) * 0.5;
+  float glow = pulse * pow(f, 2.0) * 0.28
+             + pulse * pow(f, 24.0) * 0.42
+             + gloss * pow(f, 6.0) * 0.7
+             + front * pow(f, 3.0) * 0.65;
   vec3 add = uColor1 * (glow * reveal * uOpacity);
   // ALPHA_ADD = src * srcAlpha + dst：把强度放进 alpha，颜色归一化，等价于叠加 add
   float a = min(max(max(add.r, add.g), add.b), 1.0);
   gl_FragColor = vec4(add / max(a, 1e-4), a);
 #else
   // 水体：alpha 混合盖在管壁上（纯叠加在同色的亮管上看不出变化）。
-  // 截面中心实、边缘透，像一根装满水的管；颜色就是线的本色，不掺白
-  float fill = pow(f, 1.6);
-  float core = pow(f, 7.0);
-  gl_FragColor = vec4(uColor1, min(body * (0.78 * fill + 0.22 * core) * reveal * uOpacity, 1.0));
+  // 截面大部分不透明盖住管壁本色，只在轮廓留一点衰减；颜色就是线的本色，不掺白
+  float fill = pow(f, 1.05);
+  float core = pow(f, 5.0);
+  gl_FragColor = vec4(uColor1, min(body * (0.94 * fill + 0.06 * core) * reveal * uOpacity, 1.0));
 #endif
 #endif
 #endif
