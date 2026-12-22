@@ -93,7 +93,7 @@ const FLOW_SEGMENT_SPACING = 4.5
  * 流速（场景单位 / 秒）：水团 / 彗头的移动速度。
  * 用户对速度敏感：22 和 7 都被反馈太快，现为一半 3.5，再调以这里的注释为准
  */
-const FLOW_SPEED = 3.5
+const FLOW_SPEED = 2.4
 /**
  * 灌入速度（场景单位 / 秒）：工况激活后，水 / 彗星从管线起点涌向终点的速度。
  * 比流速快，几百单位长的主管不用等十几秒才流到末端
@@ -124,7 +124,7 @@ function isUsableColor(c: Color3 | null | undefined): c is Color3 {
   return !!c && c.r + c.g + c.b > 1e-4
 }
 
-/** 近黑色的线：黑色在叠加混合下不发光、alpha 混合又只是把管子盖黑，流光改渲染成深色亮面管 */
+/** 近黑色的线：黑色在叠加混合下不发光、alpha 混合又只是把管子盖黑，流光改渲染成深色亮面管，高光保持暗灰 */
 function isDarkLineColor(c: Color3): boolean {
   return Math.max(c.r, c.g, c.b) < DARK_LINE_LUMA
 }
@@ -292,21 +292,22 @@ void main(void) {
   float ndh = clamp(dot(Na, normalize(normalize(refUp * 0.8 + V * 0.45) + V)), 0.0, 1.0);
   float sheen = pow(ndh, 12.0);
   float streak = pow(ndh, 70.0);
-  float fill = pow(f, 1.05);
-  float core = pow(f, 5.0);
+  float fill = pow(f, 1.35);
+  float core = pow(f, 6.0);
 #ifdef FLOW_PASS_GLOW
-  // 叠加：高光条的光晕 + 团头反光斑的光晕，都只跟着水团走
-  vec3 add = (vec3(0.85, 0.9, 1.0) * streak * pulse * 0.42
-            + vec3(1.0) * gloss * pow(ndh, 26.0) * pulse * 0.7) * reveal * uOpacity;
+  // 叠加：高光条的光晕 + 团头反光斑的光晕，都只跟着水团走。
+  // 黑管本身不发光，高光只留一层淡灰，避免看起来像银白亮管
+  vec3 add = (vec3(0.45, 0.47, 0.5) * streak * pulse * 0.14
+            + vec3(0.55) * gloss * pow(ndh, 26.0) * pulse * 0.18) * reveal * uOpacity;
   float a = min(max(max(add.r, add.g), add.b), 1.0);
   gl_FragColor = vec4(add / max(a, 1e-4), a);
 #else
-  // 本体：深黑打底，高光只出现在团内；alpha 与普通水团相同，团间管道露出本色
-  vec3 col = uColor1 * 0.5
-           + vec3(0.07, 0.075, 0.085) * sheen * pulse
-           + vec3(0.96, 0.98, 1.0) * streak * (0.35 * pulse + 0.65 * gloss) * (0.8 + 0.2 * rp)
-           + vec3(1.0) * gloss * pow(ndh, 26.0) * 0.6 * pulse;
-  gl_FragColor = vec4(col, min(body * (0.94 * fill + 0.06 * core) * reveal * uOpacity, 1.0));
+  // 本体：深黑打底，高光只出现在团内；alpha 低于彩色水团，避免把黑管盖成一条亮灰带
+  vec3 col = uColor1 * 0.28
+           + vec3(0.025, 0.027, 0.03) * sheen * pulse
+           + vec3(0.38, 0.4, 0.43) * streak * (0.35 * pulse + 0.65 * gloss) * (0.8 + 0.2 * rp)
+           + vec3(0.42) * gloss * pow(ndh, 26.0) * 0.2 * pulse;
+  gl_FragColor = vec4(col, min(body * (0.7 * fill + 0.1 * core) * reveal * uOpacity, 1.0));
 #endif
 #else
 #ifdef FLOW_PASS_GLOW

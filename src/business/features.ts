@@ -38,9 +38,9 @@ export const CAMERA_VIEW_PRESETS = {
     target: [-1.324, -34.016, -15.851],
   },
   energyStation: {
-    position: [129.411, 23.344, -87.878],
-    rotationDeg: [-28.73, 91.95, 0],
-    target: [24.326, -34.294, -84.309],
+    position: [2.969, 9.288, -104.3],
+    rotationDeg: [-89.43, -0.17, 0],
+    target: [2.971, -59.046, -104.983],
   },
   terminal: {
     position: [-3.785, 201.84, -26.05],
