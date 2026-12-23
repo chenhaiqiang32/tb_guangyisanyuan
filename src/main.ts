@@ -14,6 +14,7 @@ import { createDeviceStatusOverlay } from './business/deviceStatusOverlay'
 import { createDeviceStatusBadge } from './business/deviceStatusBadge'
 import { createCableHoverLabel } from './business/cableHoverLabel'
 import { createPipeFlow, type PipeFlowApi } from './business/pipeFlow'
+import { createSiteScape, type SiteScapeApi } from './business/siteScape'
 import { resetCoolingTowerFans, syncCoolingTowerFans } from './business/coolingTowerFan'
 import { MSG_PIPE_FLOW_DEBUG } from './message/types'
 
@@ -43,7 +44,10 @@ async function bootstrap(): Promise<void> {
 
   // 业务功能：抛出给外部 / 控制台使用
   const business = createBusinessFeatures(app)
-  const g = window as unknown as BusinessFeaturesGlobal & { __pipeFlow?: PipeFlowApi | null }
+  const g = window as unknown as BusinessFeaturesGlobal & {
+    __pipeFlow?: PipeFlowApi | null
+    __siteScape?: SiteScapeApi | null
+  }
   g.__app = app
   g.__business = business
 
@@ -62,6 +66,10 @@ async function bootstrap(): Promise<void> {
   createCableHoverLabel(app)
   const pipeFlow = await createPipeFlow(app)
   g.__pipeFlow = pipeFlow
+
+  // 场地景观：地面分区上色 + 标线，以及外围大地 / 树木 / 路灯 / 车辆 / 水景
+  const siteScape = createSiteScape(app)
+  g.__siteScape = siteScape
 
   // 设备模式开启时隐藏流光，退出后按工况恢复
   const syncFlowWithDeviceMode = (enabled: boolean): void => {
