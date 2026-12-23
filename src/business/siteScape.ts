@@ -766,12 +766,12 @@ function createCarMeshes(scene: Scene, root: TransformNode, tracked: Material[])
 const SIGN_TEXTURE_WIDTH = 512
 const SIGN_TEXTURE_HEIGHT = 176
 /** 参考距离下的牌子宽度（模型单位）；按距离缩放，屏幕上大小基本不变 */
-const SIGN_WIDTH = 38
+const SIGN_WIDTH = 20
 const SIGN_REF_DISTANCE = 260
 const SIGN_SCALE_MIN = 0.5
 const SIGN_SCALE_MAX = 2.4
-/** 牌子底边离楼顶（含屋顶设备）的净空 */
-const SIGN_CLEARANCE = 8
+/** 牌子底边离楼顶（含屋顶设备）的净空：楼顶包围盒上方一点，俯视时不压屋顶 */
+const SIGN_CLEARANCE = 4
 /** 屋面板聚成体块的最小面积，再小的是楼层线脚一类的窄条 */
 const MIN_BLOCK_AREA = 400
 /** 立面文字离最近体块的最大水平距离，超过说明对不上楼，不挂牌 */
