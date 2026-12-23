@@ -32,8 +32,12 @@
     "lowerRadiusLimit": 1,
     "upperRadiusLimit": 50000,
     "lowerBetaLimit": 0.01,
-    "upperBetaLimit": 3.131592653589793,
-    "fov": 0.8
+    "upperBetaLimit": 1.5,
+    "fov": 0.8,
+    "limits": {
+      "minHeightRatio": 0.2,
+      "panMargin": 0.25
+    }
   },
   "controller": {
     "attachControl": true,
