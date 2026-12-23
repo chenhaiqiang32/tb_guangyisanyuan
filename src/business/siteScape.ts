@@ -1326,7 +1326,7 @@ export function createSiteScape(app: AppOrchestrator): SiteScapeApi | null {
     }
   }
 
-  // --- 楼栋名称牌：楼名取自立面上已有的文字网格，牌子挂在对应体块的正上方 ---
+  // --- 楼栋名称牌：按立面文字网格或配置里的锚点找到楼栋体块，牌子挂在体块的正上方 ---
   const signs: Mesh[] = []
   const signRoot = new TransformNode('ssSigns', scene)
   signRoot.parent = root
@@ -1334,13 +1334,21 @@ export function createSiteScape(app: AppOrchestrator): SiteScapeApi | null {
   const blocks = findBuildingBlocks(groundMeshes, blockerMeshes, groundInv)
   const named = new Map<BuildingBlock, string>()
   for (const item of DEFAULT_SITE_DESIGN.buildings) {
-    let block: BuildingBlock | null = null
-    let best = Infinity
-    // 同名文字可能贴了好几个面，取离体块最近的那个
+    // 定位点：同名文字可能贴了好几个面，全收进来；一个都没有再用配置里的锚点
+    const points: Vector3[] = []
     for (const label of scene.meshes) {
       if (label.name !== item.label || label.getTotalVertices() <= 0) continue
       label.computeWorldMatrix(true)
-      const local = Vector3.TransformCoordinates(label.getBoundingInfo().boundingBox.centerWorld, groundInv)
+      points.push(Vector3.TransformCoordinates(label.getBoundingInfo().boundingBox.centerWorld, groundInv))
+    }
+    if (points.length === 0 && item.at) points.push(new Vector3(item.at[0], 0, item.at[1]))
+    if (points.length === 0) {
+      console.warn(`[siteScape] building "${item.name}": label mesh "${item.label}" not found and no anchor, skipped`)
+      continue
+    }
+    let block: BuildingBlock | null = null
+    let best = Infinity
+    for (const local of points) {
       for (const candidate of blocks) {
         const dx = local.x < candidate.minX ? candidate.minX - local.x : local.x > candidate.maxX ? local.x - candidate.maxX : 0
         const dz = local.z < candidate.minZ ? candidate.minZ - local.z : local.z > candidate.maxZ ? local.z - candidate.maxZ : 0
@@ -1352,7 +1360,7 @@ export function createSiteScape(app: AppOrchestrator): SiteScapeApi | null {
       }
     }
     if (!block || best > MAX_LABEL_TO_BLOCK) {
-      console.warn(`[siteScape] building label "${item.label}" (${item.name}) has no block within ${MAX_LABEL_TO_BLOCK}, skipped`)
+      console.warn(`[siteScape] building "${item.name}" has no block within ${MAX_LABEL_TO_BLOCK}, skipped`)
       continue
     }
     if (named.has(block)) continue

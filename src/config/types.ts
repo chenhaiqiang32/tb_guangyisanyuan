@@ -24,6 +24,18 @@ export interface SceneConfig {
   fog: FogConfig
 }
 
+/**
+ * 视角限制。范围按模型包围盒自动算（模型加载后由 ModelModule 交给相机模块），这里只调松紧。
+ * - 相机高度不低于「包围盒底 + 包围盒高度 × minHeightRatio」，翻不到模型底面
+ * - 拖动时轨道中心的水平位置不超出「水平包围盒向外扩 panMargin」
+ */
+export interface CameraLimits {
+  /** 相机最低高度：包围盒底 + 包围盒高度 × 该比例 */
+  minHeightRatio: number
+  /** 拖动范围：轨道中心允许超出模型水平包围盒的比例（按包围盒边长），0 = 只能在包围盒内 */
+  panMargin: number
+}
+
 export interface CameraConfig {
   type: 'arcRotate'
   name: string
@@ -38,6 +50,7 @@ export interface CameraConfig {
   lowerBetaLimit: number | null
   upperBetaLimit: number | null
   fov: number
+  limits: CameraLimits
 }
 
 export interface ControllerConfig {

@@ -32,8 +32,12 @@
     "lowerRadiusLimit": 1,
     "upperRadiusLimit": 50000,
     "lowerBetaLimit": 0.01,
-    "upperBetaLimit": 3.131592653589793,
-    "fov": 0.8
+    "upperBetaLimit": 1.5,
+    "fov": 0.8,
+    "limits": {
+      "minHeightRatio": 0.2,
+      "panMargin": 0.25
+    }
   },
   "controller": {
     "attachControl": true,
@@ -84,7 +88,7 @@
     "hdrSize": 256
   },
   "model": {
-    "url": "/models/广医三院_20261221.glb",
+    "url": "/models/广医三院_20261223.glb",
     "enabled": true,
     "position": [0, 0, 0],
     "rotation": [0, 0, 0],

@@ -106,10 +106,16 @@ export interface Pond {
   radius: number
 }
 
-/** 楼栋名称牌：label 是 GLB「标注」组里贴在立面上的文字网格名（文字本身是网格，读不出字符串，按实际内容对应） */
+/**
+ * 楼栋名称牌。定位楼栋靠 label 或 at（至少给一个）：
+ * - label：GLB「标注」组里贴在立面上的文字网格名（文字本身是网格，读不出字符串，按实际内容对应）
+ * - at：楼栋锚点（地面网格局部坐标 x/z），按它找最近的楼栋体块。模型一更新文字网格常常就没了，所以要有这个兜底
+ */
 export interface BuildingSign {
-  label: string
+  /** 牌子上显示的文字 */
   name: string
+  label?: string
+  at?: [number, number]
 }
 
 export interface SiteDesign {
@@ -125,7 +131,7 @@ export interface SiteDesign {
   plazaRow: { x0: number; x1: number; z: number; step: number }
   crosswalks: Crosswalk[]
   labels: GroundLabel[]
-  /** 楼栋上方的名称牌；文字网格找不到、或附近没有楼栋体块的不显示 */
+  /** 楼栋上方的名称牌；文字网格和锚点都对不上楼栋体块的不显示 */
   buildings: BuildingSign[]
   seed: number
 }
@@ -153,11 +159,12 @@ export const DEFAULT_SITE_DESIGN: SiteDesign = {
     { x: 62, z: 86, text: '消防通道  严禁占用', size: 2.2, angle: Math.PI / 2.6, color: '#f2c21b' },
     { x: -90, z: 146, text: 'P', size: 9, angle: 0, color: '#f4f6f8' },
   ],
-  // 名称取自立面上已有的文字：Text.003 贴在住院楼南/北立面，Text.002 在门诊楼，Text.001 在行政楼
+  // label 是早期模型（广医三院_20261221）立面上的文字网格名：Text.003 在住院楼，Text.002 在门诊楼，Text.001 在行政楼。
+  // 广医三院_20261223 起模型里没有这些文字了，靠 at 定位：取三栋楼屋面包围盒的中心（楼栋挪了位置要跟着改）
   buildings: [
-    { label: 'Text.003', name: '住院楼' },
-    { label: 'Text.002', name: '门诊楼' },
-    { label: 'Text.001', name: '行政楼' },
+    { name: '住院楼', label: 'Text.003', at: [7, 25] },
+    { name: '门诊楼', label: 'Text.002', at: [-52, 124] },
+    { name: '行政楼', label: 'Text.001', at: [26, 165] },
   ],
   seed: 20261222,
 }

@@ -19,6 +19,9 @@ export interface ModelBounds {
   center: Vector3
   /** 包围盒半径（AABB 半对角线） */
   radius: number
+  /** 包围盒的世界坐标极值 */
+  min: Vector3
+  max: Vector3
 }
 
 /** 「设备_指定名称」下 BIM_* 设备索引项 */
@@ -863,7 +866,7 @@ export class ModelModule implements SceneModule<ModelConfig> {
     const center = min.add(max).scale(0.5)
     const extent = max.subtract(min)
     const radius = Math.max(extent.length() * 0.5, 1)
-    return { center, radius }
+    return { center, radius, min, max }
   }
 
   /**
@@ -890,6 +893,8 @@ export class ModelModule implements SceneModule<ModelConfig> {
 
     const cameraRadius = bounds.radius * factor
     this.cameraModule.fitToBoundingRadius(bounds.center, cameraRadius)
+    // 视角限制（翻不到模型底下、拖不出模型范围）按这同一个包围盒算
+    this.cameraModule.setModelBounds(bounds.min, bounds.max)
 
     console.info(
       `[model] controls bound to "${name || '(all meshes)'}" center=(${targetTuple.map((v) => v.toFixed(2)).join(', ')}) radius=${bounds.radius.toFixed(2)} cameraRadius=${cameraRadius.toFixed(2)} (factor=${factor})`,

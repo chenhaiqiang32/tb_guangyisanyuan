@@ -37,8 +37,15 @@ export function createDefaultConfig(): SceneAppConfig {
       lowerRadiusLimit: 1,
       upperRadiusLimit: 50000,
       lowerBetaLimit: 0.01,
-      upperBetaLimit: Math.PI - 0.01,
+      // 最多俯仰到离水平约 4°：再往下就翻到模型底下去了（实际还会按相机高度再收紧，见 limits）
+      upperBetaLimit: 1.5,
       fov: 0.8,
+      limits: {
+        // 相机不低于「包围盒底 + 20% 高」
+        minHeightRatio: 0.2,
+        // 轨道中心最多拖到包围盒外 25%
+        panMargin: 0.25,
+      },
     },
     controller: {
       attachControl: true,

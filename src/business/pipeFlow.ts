@@ -31,7 +31,7 @@ import type { AppOrchestrator } from '../core/app'
 import { getDeviceMetrics, normalizeDeviceName } from './deviceMetrics'
 import type { ModelUpdateObject } from '../message/types'
 
-const LINES_MODEL_URL = '/models/广医三院_20261221_Lines.glb'
+const LINES_MODEL_URL = '/models/广医三院_20261223_Lines.glb'
 
 /** 主管网 GLB 里管壳所在的顶层节点名：流光管半径按这组 mesh 的实际管径自适应 */
 const PIPE_SHELL_GROUP_NAME = '管线'

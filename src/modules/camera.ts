@@ -5,8 +5,27 @@ import '@babylonjs/core/Cameras/Inputs/arcRotateCameraKeyboardMoveInput'
 import { Quaternion, Vector3 } from '@babylonjs/core/Maths/math.vector'
 import type { Observer } from '@babylonjs/core/Misc/observable'
 import type { Scene } from '@babylonjs/core/scene'
+import type { Camera } from '@babylonjs/core/Cameras/camera'
 import type { CameraConfig } from '../config/types'
 import type { AppContext, SceneModule } from '../core/types'
+
+/** 视角限制用到的量（世界坐标）：由模型包围盒和 config.camera.limits 算出 */
+type ViewLimits = {
+  /** 相机最低高度 */
+  minY: number
+  /** 拖动时轨道中心的水平活动范围 */
+  minX: number
+  maxX: number
+  minZ: number
+  maxZ: number
+}
+
+/** 把 value 夹进 [lo, hi]；上一帧就在范围外的（比如预设视角把中心放到了模型外）只许往范围内走，不硬拉回来 */
+function clampAlong(value: number, prev: number, lo: number, hi: number): number {
+  if (prev < lo) return Math.min(hi, Math.max(value, prev))
+  if (prev > hi) return Math.max(lo, Math.min(value, prev))
+  return Math.min(hi, Math.max(lo, value))
+}
 
 /** 相机位姿：优先用 position + target；无 target 时用旋转推算 */
 export type CameraPose = {
@@ -104,6 +123,11 @@ export class CameraModule implements SceneModule<CameraConfig> {
   private poseAnimObserver: Observer<Scene> | null = null
   private poseAnimToken = 0
   private readonly poseAnimTempTarget = new Vector3()
+  private modelBounds: { min: Vector3; max: Vector3 } | null = null
+  private viewLimits: ViewLimits | null = null
+  private limitObserver: Observer<Camera> | null = null
+  /** 上一帧结束时的轨道中心：判断这次拖动是不是从范围外开始的 */
+  private readonly lastTarget = new Vector3()
 
   create(ctx: AppContext, config: CameraConfig): void {
     this.ctx = ctx
@@ -118,6 +142,9 @@ export class CameraModule implements SceneModule<CameraConfig> {
     // 控制器绑定交给 ControllerModule，避免重复 attach 参数不一致
     ctx.camera = camera
     ctx.scene.activeCamera = camera
+    // 平移只在地面上走：上下拖不改变轨道中心的高度，模型不会被拖到屏幕外面去
+    camera.mapPanning = true
+    this.limitObserver = camera.onAfterCheckInputsObservable.add(() => this.enforceLimits(camera))
     this.apply(config)
   }
 
@@ -137,6 +164,55 @@ export class CameraModule implements SceneModule<CameraConfig> {
     camera.upperRadiusLimit = config.upperRadiusLimit
     camera.lowerBetaLimit = config.lowerBetaLimit
     camera.upperBetaLimit = config.upperBetaLimit
+    this.refreshViewLimits()
+  }
+
+  /** 模型加载后由 ModelModule 调用：视角限制按这同一个包围盒算 */
+  setModelBounds(min: Vector3, max: Vector3): void {
+    this.modelBounds = { min: min.clone(), max: max.clone() }
+    this.refreshViewLimits()
+  }
+
+  private refreshViewLimits(): void {
+    const bounds = this.modelBounds
+    const limits = this.ctx?.config.camera?.limits
+    if (!bounds || !limits) {
+      this.viewLimits = null
+      return
+    }
+    const { min, max } = bounds
+    this.viewLimits = {
+      minY: min.y + (max.y - min.y) * limits.minHeightRatio,
+      minX: min.x - (max.x - min.x) * limits.panMargin,
+      maxX: max.x + (max.x - min.x) * limits.panMargin,
+      minZ: min.z - (max.z - min.z) * limits.panMargin,
+      maxZ: max.z + (max.z - min.z) * limits.panMargin,
+    }
+  }
+
+  /**
+   * 每帧输入处理完、相机位置算出来之前调用。camera.update() 里先应用拖动，再触发 onAfterCheckInputsObservable，
+   * 而视图矩阵要到渲染时才按 alpha/beta/radius/target 算，所以这里改完当帧就生效，不会跳。
+   */
+  private enforceLimits(camera: ArcRotateCamera): void {
+    const limits = this.viewLimits
+    const target = camera.target
+    if (limits) {
+      // 1) 相机高度。预设视角的轨道中心常在地面以下，只靠固定的俯仰上限挡不住，
+      //    所以按「当前轨道中心 + 半径」反推这帧允许的最大俯仰角
+      const cosMax = (limits.minY - target.y) / Math.max(camera.radius, 0.01)
+      if (cosMax > -1) {
+        const betaMax = Math.max(Math.acos(Math.min(1, cosMax)), camera.lowerBetaLimit ?? 0)
+        if (camera.beta > betaMax) camera.beta = betaMax
+      }
+      // 2) 拖动范围。只在真有拖动（含松手后的惯性）时夹；预设视角、适配包围盒这些程序设置的轨道中心不动
+      const pan = camera.movement?.panDeltaCurrentFrame
+      if (pan && (pan.x !== 0 || pan.y !== 0 || pan.z !== 0)) {
+        target.x = clampAlong(target.x, this.lastTarget.x, limits.minX, limits.maxX)
+        target.z = clampAlong(target.z, this.lastTarget.z, limits.minZ, limits.maxZ)
+      }
+    }
+    this.lastTarget.copyFrom(target)
   }
 
   /**
@@ -303,6 +379,10 @@ export class CameraModule implements SceneModule<CameraConfig> {
 
   dispose(): void {
     this.stopPoseAnimation()
+    if (this.limitObserver && this.ctx?.camera) {
+      this.ctx.camera.onAfterCheckInputsObservable.remove(this.limitObserver)
+    }
+    this.limitObserver = null
     this.ctx?.camera?.dispose()
     if (this.ctx) this.ctx.camera = null
     this.ctx = null
