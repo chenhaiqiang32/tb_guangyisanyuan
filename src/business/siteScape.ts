@@ -88,11 +88,12 @@ const TREE_GREENS = ['#4f8f3c', '#63a24a', '#3f7d36', '#76ad4c', '#589a40'] as c
 
 /**
  * 外围大地（模型外面那块大地面）上的着色器效果。量级都很淡，数值写进着色器，改完要刷新页面。
- * - ripples：从场地边缘一圈圈缓慢往外扩散的淡环，环的半径上叠了噪声，不是完美的同心圆
+ * - flow：淡淡的流光——把平面切成大格子，每格一条细长的光带沿着同一个方向缓缓滑过，亮头拖尾；
+ *   相邻格子错开相位和速度，不排成一列
  * - breath：场地底下那圈柔光缓慢地明暗呼吸
  */
 const TABLE_FX = {
-  ripples: { enabled: true, wavelength: 70, speed: 10, strength: 0.07, wobble: 14 },
+  flow: { enabled: true, cell: 150, tail: 55, width: 2.4, speed: 10, strength: 0.1, dir: [0.944, 0.33] as const },
   breath: { enabled: true, period: 9, strength: 0.03 },
 } as const
 
@@ -238,13 +239,24 @@ const TABLE_CODE = /* glsl */ `
       : ''
   }
   ${
-    TABLE_FX.ripples.enabled
-      ? // 扩散：相位 = (离场地中心的距离 - 时间 × 速度) / 波长，余弦波立方后变成一圈圈的环；只在场地外围出现，远处随整体一起淡出
-        `float ssWarp = (ssNoise(ssP * 0.015) - 0.5) * 2.0 * ${TABLE_FX.ripples.wobble.toFixed(1)};
-  float ssWave = 0.5 + 0.5 * cos(6.28318 * (ssR + ssWarp - ssTime * ${TABLE_FX.ripples.speed.toFixed(1)}) / ${TABLE_FX.ripples.wavelength.toFixed(1)});
-  ssWave = ssWave * ssWave * ssWave;
-  float ssRingFade = smoothstep(130.0, 220.0, ssR) * (1.0 - smoothstep(400.0, 640.0, ssR));
-  ssCol *= 1.0 + ${TABLE_FX.ripples.strength.toFixed(3)} * ssWave * ssRingFade;`
+    TABLE_FX.flow.enabled
+      ? // 流光：位置换算到「沿流向 / 横向」的格子坐标。每格的亮头位置随时间往前走（各格相位、速度不同），
+        // 亮头后面按距离指数衰减成尾巴，横向是窄高斯；只在场地外围出现，远处随整体一起淡出
+        `vec2 ssDir = vec2(${TABLE_FX.flow.dir.map((v) => v.toFixed(4)).join(', ')});
+  vec2 ssGridF = vec2(dot(ssP, ssDir), dot(ssP, vec2(-ssDir.y, ssDir.x))) / ${TABLE_FX.flow.cell.toFixed(1)};
+  vec2 ssFlowCell = floor(ssGridF);
+  vec2 ssFlowLocal = fract(ssGridF);
+  float ssH1 = ssHash(ssFlowCell);
+  float ssH2 = ssHash(ssFlowCell + vec2(19.19, 7.7));
+  float ssH3 = ssHash(ssFlowCell + vec2(47.7, 3.3));
+  float ssHead = fract(ssH1 + ssTime * ${TABLE_FX.flow.speed.toFixed(1)} * (0.75 + 0.5 * ssH2) / ${TABLE_FX.flow.cell.toFixed(1)});
+  float ssBehind = fract(ssHead - ssFlowLocal.x);
+  float ssLateral = (ssFlowLocal.y - (0.2 + 0.6 * ssH3)) * ${TABLE_FX.flow.cell.toFixed(1)};
+  float ssStreak = exp(-ssBehind * ${TABLE_FX.flow.cell.toFixed(1)} / ${TABLE_FX.flow.tail.toFixed(1)}) * exp(-ssLateral * ssLateral / ${(
+    TABLE_FX.flow.width * TABLE_FX.flow.width
+  ).toFixed(2)}) * (0.5 + 0.5 * ssH3) * step(0.3, ssH2);
+  float ssFlowMask = smoothstep(125.0, 150.0, ssR) * (1.0 - smoothstep(400.0, 640.0, ssR));
+  ssCol *= 1.0 + ${TABLE_FX.flow.strength.toFixed(3)} * ssStreak * ssFlowMask;`
       : ''
   }
   // 网格：10 m 细线 + 50 m 粗线；离相机越远越淡
