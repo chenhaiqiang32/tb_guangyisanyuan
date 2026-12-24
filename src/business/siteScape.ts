@@ -45,10 +45,10 @@ const PAINT_TEXTURE_SIZE = 2048
 const MASK_TEXTURE_SIZE = 512
 /** 底板裙边（场地外沿的斜面）宽度，外沿掩码要向外盖住这么多 */
 const APRON_WIDTH = 12
-/** 外围大地边长与淡出范围（世界单位） */
+/** 外围大地边长与淡出范围（世界单位）：场地四周一圈实心，再往外渐变到全透明，接在背景上看不出边 */
 const TABLE_SIZE = 4000
-const TABLE_FADE_NEAR = 160
-const TABLE_FADE_FAR = 900
+const TABLE_FADE_NEAR = 190
+const TABLE_FADE_FAR = 640
 /** 台座（场地外沿）高度：GLB 底板 -7.1；大地再往下压一点避免共面 */
 const PEDESTAL_HEIGHT = -7.1
 /** 地下室（剖切面）地面高度 */
@@ -74,10 +74,8 @@ export const SITE_COLORS = {
   deck: '#c3b596',
   wall: '#b7b4ac',
   pedestal: '#2f3844',
-  /** 外围大地近处 */
+  /** 外围大地近处（场地四周实心部分）的颜色 */
   tableNear: '#55657a',
-  /** 外围大地远处：与天空穹顶地平线同色 */
-  tableFar: '#89bffb',
   trunk: '#6b5340',
   pole: '#3b3e44',
   planter: '#c2bcb0',
@@ -87,6 +85,16 @@ export const SITE_COLORS = {
 } as const
 
 const TREE_GREENS = ['#4f8f3c', '#63a24a', '#3f7d36', '#76ad4c', '#589a40'] as const
+
+/**
+ * 外围大地（模型外面那块大地面）上的着色器效果。量级都很淡，数值写进着色器，改完要刷新页面。
+ * - ripples：从场地边缘一圈圈缓慢往外扩散的淡环，环的半径上叠了噪声，不是完美的同心圆
+ * - breath：场地底下那圈柔光缓慢地明暗呼吸
+ */
+const TABLE_FX = {
+  ripples: { enabled: true, wavelength: 70, speed: 10, strength: 0.07, wobble: 14 },
+  breath: { enabled: true, period: 9, strength: 0.03 },
+} as const
 
 // ---------------------------------------------------------------------------
 // PBR 着色器注入
@@ -197,30 +205,61 @@ if (ssRough >= 0.0) { metallicRoughness = vec2(0.0, ssRough); }
 const TABLE_PRELUDE = /* glsl */ `
 uniform vec3 ssCenter;
 uniform vec3 ssNearColor;
-uniform vec3 ssFarColor;
 uniform sampler2D ssShadowSampler;
 uniform vec4 ssUvRect;
 uniform vec3 ssCamPos;
+uniform float ssTime;
 ${COMMON_GLSL}
+// 平面网格线强度：离最近一条格线不到 halfWidth 为 1，往外按一个像素的世界尺寸过渡（抗锯齿）。
+// 线比像素还细时过渡带自然摊开成淡色，不会时隐时现
+float ssGridLine(vec2 p, float stepSize, float halfWidth, vec2 fw) {
+  vec2 q = abs(fract(p / stepSize + 0.5) - 0.5) * stepSize;
+  float lx = 1.0 - smoothstep(halfWidth, halfWidth + max(fw.x, 1e-4), q.x);
+  float lz = 1.0 - smoothstep(halfWidth, halfWidth + max(fw.y, 1e-4), q.y);
+  return max(lx, lz);
+}
 `
 
+// 外围大地：无光照、透明混合。alpha 在这里直接写，场地四周实心、往外淡出到全透明
 const TABLE_CODE = /* glsl */ `
 {
   vec2 ssP = vPositionW.xz;
   float ssR = distance(ssP, ssCenter.xz);
   float ssFade = 1.0 - smoothstep(${TABLE_FADE_NEAR.toFixed(1)}, ${TABLE_FADE_FAR.toFixed(1)}, ssR);
-  vec3 ssCol = mix(ssFarColor, ssNearColor, ssFade);
-  vec2 g = abs(fract(ssP * 0.1 + 0.5) - 0.5) * 2.0;
-  float ssLine = smoothstep(0.94, 1.0, max(g.x, g.y));
-  float ssGf = 1.0 - smoothstep(150.0, 600.0, distance(vPositionW, ssCamPos));
-  ssCol *= 1.0 - ssLine * 0.12 * ssGf * ssFade;
+  ssFade = ssFade * ssFade * (3.0 - 2.0 * ssFade);
+  if (ssFade < 0.003) discard;
+  vec3 ssCol = ssNearColor;
+  // 场地底下一圈微微提亮，像展台打了一层柔光，模型从地面上「浮」出来
+  float ssHalo = 1.0 - smoothstep(60.0, 320.0, ssR);
+  ssCol *= 1.0 + 0.08 * ssHalo;
+  ${
+    TABLE_FX.breath.enabled
+      ? `ssCol *= 1.0 + ${TABLE_FX.breath.strength.toFixed(3)} * sin(6.28318 * ssTime / ${TABLE_FX.breath.period.toFixed(1)}) * ssHalo;`
+      : ''
+  }
+  ${
+    TABLE_FX.ripples.enabled
+      ? // 扩散：相位 = (离场地中心的距离 - 时间 × 速度) / 波长，余弦波立方后变成一圈圈的环；只在场地外围出现，远处随整体一起淡出
+        `float ssWarp = (ssNoise(ssP * 0.015) - 0.5) * 2.0 * ${TABLE_FX.ripples.wobble.toFixed(1)};
+  float ssWave = 0.5 + 0.5 * cos(6.28318 * (ssR + ssWarp - ssTime * ${TABLE_FX.ripples.speed.toFixed(1)}) / ${TABLE_FX.ripples.wavelength.toFixed(1)});
+  ssWave = ssWave * ssWave * ssWave;
+  float ssRingFade = smoothstep(130.0, 220.0, ssR) * (1.0 - smoothstep(400.0, 640.0, ssR));
+  ssCol *= 1.0 + ${TABLE_FX.ripples.strength.toFixed(3)} * ssWave * ssRingFade;`
+      : ''
+  }
+  // 网格：10 m 细线 + 50 m 粗线；离相机越远越淡
+  vec2 ssFw = fwidth(ssP);
+  float ssGrid = ssGridLine(ssP, 10.0, 0.06, ssFw) + ssGridLine(ssP, 50.0, 0.14, ssFw);
+  float ssGf = 1.0 - smoothstep(160.0, 520.0, distance(vPositionW, ssCamPos));
+  ssCol *= 1.0 - ssGrid * 0.075 * ssGf;
   ssCol *= 0.985 + 0.03 * ssNoise(ssP * 0.012);
   vec2 ssUv = (ssP - ssUvRect.xy) * ssUvRect.zw;
   // 贴图边缘淡出，避免截断痕迹
   vec2 ssEdge = smoothstep(vec2(0.0), vec2(0.04), ssUv) * (vec2(1.0) - smoothstep(vec2(0.96), vec2(1.0), ssUv));
   float ssShadow = texture2D(ssShadowSampler, ssUv).r * ssEdge.x * ssEdge.y;
-  ssCol *= 1.0 - 0.42 * ssShadow * (0.4 + 0.6 * ssFade);
+  ssCol *= 1.0 - 0.42 * ssShadow;
   surfaceAlbedo = ssCol;
+  alpha = ssFade;
 }
 `
 
@@ -1200,7 +1239,7 @@ export function createSiteScape(app: AppOrchestrator): SiteScapeApi | null {
     swapMaterial(mesh, patched)
   }
 
-  // --- 外围大地：无光照，近处深灰蓝、远处淡入天空色 ---
+  // --- 外围大地：无光照、透明混合，近处深灰蓝，往外淡出到全透明（露出天空穹顶的下半部分） ---
   const table = MeshBuilder.CreatePlane('ssTable', { size: TABLE_SIZE, sideOrientation: Mesh.DOUBLESIDE }, scene)
   table.rotation.x = Math.PI / 2
   table.isPickable = false
@@ -1210,15 +1249,15 @@ export function createSiteScape(app: AppOrchestrator): SiteScapeApi | null {
   table.position.set(centerX + translation.x, TABLE_HEIGHT + translation.y, centerZ + translation.z)
   const tableMat = makePbr(scene, 'ssTable', null)
   tableMat.unlit = true
+  tableMat.transparencyMode = Material.MATERIAL_ALPHABLEND
   materials.push(tableMat)
   table.material = tableMat
   const nearColor = toVec3(linear(SITE_COLORS.tableNear))
-  const farColor = toVec3(linear(SITE_COLORS.tableFar))
   patchPbrShader(
     tableMat,
     {
       id: 'table',
-      uniforms: ['ssCenter', 'ssNearColor', 'ssFarColor', 'ssUvRect', 'ssCamPos'],
+      uniforms: ['ssCenter', 'ssNearColor', 'ssUvRect', 'ssCamPos', 'ssTime'],
       samplers: ['ssShadowSampler'],
       prelude: TABLE_PRELUDE,
       inserts: [{ marker: '#define CUSTOM_FRAGMENT_BEFORE_LIGHTS', code: TABLE_CODE }],
@@ -1226,7 +1265,8 @@ export function createSiteScape(app: AppOrchestrator): SiteScapeApi | null {
     (effect) => {
       effect.setVector3('ssCenter', table.position)
       effect.setVector3('ssNearColor', nearColor)
-      effect.setVector3('ssFarColor', farColor)
+      // 动画用的时间（秒）；取模免得跑久了浮点精度掉下来
+      effect.setFloat('ssTime', (performance.now() / 1000) % 3600)
       effect.setTexture('ssShadowSampler', shadow)
       effect.setVector4(
         'ssUvRect',

@@ -205,9 +205,13 @@ export class CameraModule implements SceneModule<CameraConfig> {
         const betaMax = Math.max(Math.acos(Math.min(1, cosMax)), camera.lowerBetaLimit ?? 0)
         if (camera.beta > betaMax) camera.beta = betaMax
       }
-      // 2) 拖动范围。只在真有拖动（含松手后的惯性）时夹；预设视角、适配包围盒这些程序设置的轨道中心不动
+      // 2) 拖动范围。只在真有拖动（含松手后的惯性、方向键）时夹；预设视角、适配包围盒这些程序设置的轨道中心不动
       const pan = camera.movement?.panDeltaCurrentFrame
-      if (pan && (pan.x !== 0 || pan.y !== 0 || pan.z !== 0)) {
+      const panning =
+        (!!pan && (pan.x !== 0 || pan.y !== 0 || pan.z !== 0)) ||
+        camera.inertialPanningX !== 0 ||
+        camera.inertialPanningY !== 0
+      if (panning) {
         target.x = clampAlong(target.x, this.lastTarget.x, limits.minX, limits.maxX)
         target.z = clampAlong(target.z, this.lastTarget.z, limits.minZ, limits.maxZ)
       }
